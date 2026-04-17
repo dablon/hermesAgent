@@ -1,0 +1,38 @@
+version: '3.8'
+
+services:
+  hermes-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hermes-agent
+    environment:
+      # MiniMax API Configuration
+      - MINIMAX_API_KEY=${MINIMAX_API_KEY}
+      # Optional: Configure model
+      - HERMES_MODEL=MiniMax-M2.7
+    env_file:
+      - .env
+    stdin_open: true
+    tty: true
+    # Interactive mode - remove 'stdin_open' and 'tty' for daemon mode
+    profiles:
+      - interactive
+    restart: unless-stopped
+
+  # Alternative: Start gateway mode for external integrations
+  hermes-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hermes-gateway
+    environment:
+      - MINIMAX_API_KEY=${MINIMAX_API_KEY}
+    env_file:
+      - .env
+    command: ["hermes", "gateway"]
+    ports:
+      - "8080:8080"
+    profiles:
+      - gateway
+    restart: unless-stopped
