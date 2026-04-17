@@ -51,6 +51,10 @@ RUN . /root/.hermes/hermes-agent/venv/bin/activate && \
     cd /root/.hermes/hermes-agent && \
     npm install --prefix /root/.hermes/node_modules 2>/dev/null || true
 
+# Install Telegram bot support
+RUN . /root/.hermes/hermes-agent/venv/bin/activate && \
+    pip install python-telegram-bot
+
 # Install browser (Playwright)
 RUN . /root/.hermes/hermes-agent/venv/bin/activate && \
     cd /root/.hermes/hermes-agent && \
@@ -60,4 +64,16 @@ RUN . /root/.hermes/hermes-agent/venv/bin/activate && \
 RUN mkdir -p /root/.hermes/skills && \
     cp -r /root/.hermes/hermes-agent/skills/* /root/.hermes/skills/ 2>/dev/null || true
 
-CMD ["hermes", "doctor"]
+# Create symlinks for venv binaries to shadow system binaries
+RUN ln -sf /root/.hermes/hermes-agent/venv/bin/python3 /usr/local/bin/python3 && \
+    ln -sf /root/.hermes/hermes-agent/venv/bin/python /usr/local/bin/python
+
+# Copy entrypoint script that handles env file
+RUN echo '#!/bin/bash\n\
+if [ -f /app/.env ]; then\n\
+    mkdir -p ~/.hermes\n\
+    cp /app/.env ~/.hermes/.env\n\
+fi\n\
+exec /root/.hermes/hermes-agent/venv/bin/hermes "$@"' > /entrypoint.sh && chmod +x /entrypoint.sh
+
+CMD ["/entrypoint.sh"]

@@ -1,43 +1,67 @@
-# Hermès Agent Docker Stack
+# Hermes Agent Telegram Bot Stack
 
 ## Quick Start
 
-1. **Edit `.env`** - Add your MiniMax Token Plan API key:
-   ```
-   MINIMAX_API_KEY=your_actual_key_here
+1. **Edit `.env`** with your API keys:
+   ```env
+   MINIMAX_API_KEY=your_token_plan_key
+   TELEGRAM_BOT_TOKEN=your_telegram_bot_token
+   TELEGRAM_ENABLED=true
+   GATEWAY_ALLOW_ALL_USERS=true  # For testing; use TELEGRAM_ALLOWED_USERS for production
    ```
 
-2. **Run in interactive mode:**
+2. **Start the bot:**
    ```bash
-   docker-compose --profile interactive up
+   docker-compose up -d hermes-telegram
    ```
 
-3. **Run gateway mode (for Telegram/Discord integrations):**
+3. **Check logs:**
    ```bash
-   docker-compose --profile gateway up
+   docker logs hermes-telegram
+   docker exec hermes-telegram cat ~/.hermes/gateway_state.json
    ```
 
-## Configuration
+4. **Send a message to your Telegram bot** - it should respond!
 
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `MINIMAX_API_KEY` | Your MiniMax Token Plan API key | Yes |
-| `HERMES_MODEL` | Model to use (default: MiniMax-M2.7) | No |
-
-## Profiles
-
-- **interactive**: Runs `hermes` CLI in interactive mode
-- **gateway**: Starts the messaging gateway for external integrations
-
-## Manual Commands
+## Commands
 
 ```bash
-# Doctor (verify installation)
-docker-compose run hermes-agent hermes doctor
+# Start the bot
+docker-compose up -d hermes-telegram
 
-# Setup wizard
-docker-compose run hermes-agent hermes setup
+# View logs
+docker logs -f hermes-telegram
 
-# Update agent
-docker-compose run hermes-agent hermes update
+# Check gateway status
+docker exec hermes-telegram cat ~/.hermes/gateway_state.json
+
+# Stop
+docker-compose down
 ```
+
+## Production Security
+
+For production, remove `GATEWAY_ALLOW_ALL_USERS=true` and set your Telegram user ID:
+
+```env
+TELEGRAM_ALLOWED_USERS=123456789
+GATEWAY_ALLOW_ALL_USERS=false
+```
+
+To find your Telegram user ID: send a message to @userinfobot on Telegram.
+
+## Gateway State
+
+```json
+{
+  "state": "running",
+  "platforms": {
+    "telegram": {"state": "connected"}
+  }
+}
+```
+
+If telegram shows `"state": "error"`, check:
+1. Bot token is valid
+2. Telegram bot has not been blocked by user
+3. Network connectivity from container

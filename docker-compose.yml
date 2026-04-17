@@ -1,38 +1,24 @@
-version: '3.8'
-
 services:
-  hermes-agent:
+  hermes-telegram:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: hermes-agent
+    container_name: hermes-telegram
+    volumes:
+      - ./.env:/app/.env:ro
     environment:
-      # MiniMax API Configuration
       - MINIMAX_API_KEY=${MINIMAX_API_KEY}
-      # Optional: Configure model
-      - HERMES_MODEL=MiniMax-M2.7
+      - HERMES_MODEL=${HERMES_MODEL:-MiniMax-M2.7}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
+      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
     env_file:
       - .env
-    stdin_open: true
-    tty: true
-    # Interactive mode - remove 'stdin_open' and 'tty' for daemon mode
-    profiles:
-      - interactive
     restart: unless-stopped
+    command: ["bash", "-c", "cp /app/.env ~/.hermes/.env 2>/dev/null; /root/.hermes/hermes-agent/venv/bin/hermes gateway"]
+    networks:
+      - hermes-network
 
-  # Alternative: Start gateway mode for external integrations
-  hermes-gateway:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: hermes-gateway
-    environment:
-      - MINIMAX_API_KEY=${MINIMAX_API_KEY}
-    env_file:
-      - .env
-    command: ["hermes", "gateway"]
-    ports:
-      - "8080:8080"
-    profiles:
-      - gateway
-    restart: unless-stopped
+networks:
+  hermes-network:
+    driver: bridge
