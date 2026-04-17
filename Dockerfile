@@ -1,71 +1,63 @@
+ARG model=MiniMax-M2.7
+ARG base_url=https://api.minimax.io/anthropic
+ARG timeout_ms=3000000
+
 FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install system dependencies
+# Install all system deps + Node.js in one layer
 RUN apt-get update && apt-get install -y \
-    curl \
-    git \
-    xz-utils \
-    ripgrep \
-    ffmpeg \
-    libnss3 \
-    libnspr4 \
-    libatk1.0-0 \
-    libatk-bridge2.0-0 \
-    libcups2 \
-    libdrm2 \
-    libxkbcommon0 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxfixes3 \
-    libxrandr2 \
-    libgbm1 \
-    libasound2 \
-    libpangocairo-1.0-0 \
-    libpango-1.0-0 \
-    libcairo2 \
-    gnupg \
-    && rm -rf /var/lib/apt/lists/*
+        curl git xz-utils ripgrep ffmpeg gnupg jq \
+        libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 \
+        libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
+        libxfixes3 libxrandr2 libgbm1 libasound2 \
+        libpangocairo-1.0-0 libpango-1.0-0 libcairo2 \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y nodejs \
+    && npm install -g @anthropic-ai/claude-code \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+    && apt-get update \
+    && apt-get install -y gh
 
-# Install Node.js 22 and npm (for MCP servers)
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
-    apt-get install -y nodejs
+# Clone repos with shallow clones
+RUN git clone --depth 1 https://github.com/NousResearch/hermes-agent.git /root/.hermes/hermes-agent \
+    && curl -fsSL https://astral.sh/uv/install.sh | sh
 
-# Clone hermes-agent repository
-RUN git clone https://github.com/NousResearch/hermes-agent.git /root/.hermes/hermes-agent
-
-# Install uv for package management
-RUN curl -fsSL https://astral.sh/uv/install.sh | sh
-
-# Set PATH
-ENV PATH="/root/.local/bin:/root/.hermes/hermes-agent:/usr/local/bin:$PATH"
+# Set environment in one statement
+ENV PATH="/usr/local/bin:/usr/bin:/bin:/root/.local/bin:/root/.hermes/hermes-agent:$PATH"
 ENV npm_config_prefix=/root/.npm-global
+ENV ANTHROPIC_BASE_URL=${base_url}
+ENV ANTHROPIC_AUTH_TOKEN=${MINIMAX_API_KEY}
+ENV API_TIMEOUT_MS=${timeout_ms}
+ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+ENV ANTHROPIC_MODEL=${model}
+ENV ANTHROPIC_SMALL_FAST_MODEL=${model}
+ENV ANTHROPIC_DEFAULT_SONNET_MODEL=${model}
+ENV ANTHROPIC_DEFAULT_OPUS_MODEL=${model}
+ENV ANTHROPIC_DEFAULT_HAIKU_MODEL=${model}
 
-# Create venv and install Python dependencies
-RUN python3.11 -m venv /root/.hermes/hermes-agent/venv && \
+# Python deps + venv in one layer
+RUN /root/.local/bin/uv venv /root/.hermes/hermes-agent/venv && \
     . /root/.hermes/hermes-agent/venv/bin/activate && \
-    cd /root/.hermes/hermes-agent && \
-    pip install -e .
+    /root/.local/bin/uv pip install -e /root/.hermes/hermes-agent python-telegram-bot mcp
 
-# Install Telegram bot support and MCP
-RUN . /root/.hermes/hermes-agent/venv/bin/activate && \
-    pip install python-telegram-bot mcp
+# Copy skills and install GSD skill
+RUN mkdir -p /root/.hermes/skills /root/.claude/skills \
+    && cp -r /root/.hermes/hermes-agent/skills/* /root/.hermes/skills/ 2>/dev/null || true \
+    && curl -fsSL https://raw.githubusercontent.com/nico-hermes/superpowers/main/skills/gsd \
+           -o /root/.claude/skills/gsd \
+    && curl -fsSL https://raw.githubusercontent.com/nico-hermes/superpowers/main/skills/gsd \
+           -o /root/.hermes/skills/gsd 2>/dev/null || true
 
-# Copy skills
-RUN mkdir -p /root/.hermes/skills && \
-    cp -r /root/.hermes/hermes-agent/skills/* /root/.hermes/skills/ 2>/dev/null || true
+ENTRYPOINT ["/bin/bash", "-c", "\
+if [ -f /app/.env ]; then \
+    mkdir -p ~/.hermes && cp /app/.env ~/.hermes/.env; \
+fi && \
+exec /root/.hermes/hermes-agent/venv/bin/hermes \"$@\""]
 
-# Create symlinks for venv binaries
-RUN ln -sf /root/.hermes/hermes-agent/venv/bin/python3 /usr/local/bin/python3 && \
-    ln -sf /root/.hermes/hermes-agent/venv/bin/python /usr/local/bin/python
-
-# Copy entrypoint script
-RUN echo '#!/bin/bash\n\
-if [ -f /app/.env ]; then\n\
-    mkdir -p ~/.hermes\n\
-    cp /app/.env ~/.hermes/.env\n\
-fi\n\
-exec /root/.hermes/hermes-agent/venv/bin/hermes "$@"' > /entrypoint.sh && chmod +x /entrypoint.sh
-
-CMD ["/entrypoint.sh"]
+CMD []

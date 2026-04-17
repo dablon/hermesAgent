@@ -9,6 +9,7 @@ services:
       - ./config.yaml:/root/.hermes/config.yaml:ro
       - hermes-data:/root/.hermes
     environment:
+      - GH_TOKEN=${GH_TOKEN}
       - MINIMAX_API_KEY=${MINIMAX_API_KEY}
       - HERMES_MODEL=${HERMES_MODEL:-MiniMax-M2.7}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
@@ -18,7 +19,7 @@ services:
     env_file:
       - .env
     restart: unless-stopped
-    command: ["bash", "-c", "cp /app/.env ~/.hermes/.env 2>/dev/null; /root/.hermes/hermes-agent/venv/bin/hermes gateway"]
+    command: ["hermes", "gateway"]
     networks:
       - hermes-network
 

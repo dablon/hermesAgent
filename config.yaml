@@ -10,15 +10,25 @@ mcp_servers:
       MINIMAX_API_KEY: "${MINIMAX_API_KEY}"
       MINIMAX_API_HOST: "https://api.minimax.io"
 
+  # GitHub MCP - repository access, issues, PRs, etc.
+  github:
+    command: "npx"
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: "${GH_TOKEN}"
+    tools:
+      resources: false
+      prompts: false
+
   # Filesystem - Local file operations
   filesystem:
     command: "npx"
     args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp", "/root"]
 
-  # Fetch - HTTP requests
-  fetch:
-    command: "npx"
-    args: ["-y", "@modelcontextprotocol/server-fetch"]
+  # Fetch - HTTP requests (DISABLED - package @modelcontextprotocol/server-fetch doesn't exist in npm registry)
+  # fetch:
+  #   command: "npx"
+  #   args: ["-y", "@modelcontextprotocol/server-fetch"]
 
 # Gateway configuration
 gateway:
