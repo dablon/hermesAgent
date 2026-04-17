@@ -1,0 +1,27 @@
+# Hermes Agent Configuration
+# MCP Servers for extended capabilities
+
+mcp_servers:
+  # MiniMax Token Plan MCP - web_search and understand_image
+  minimax:
+    command: "uvx"
+    args: ["minimax-coding-plan-mcp", "-y"]
+    env:
+      MINIMAX_API_KEY: "${MINIMAX_API_KEY}"
+      MINIMAX_API_HOST: "https://api.minimax.io"
+
+  # Filesystem - Local file operations
+  filesystem:
+    command: "npx"
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp", "/root"]
+
+  # Fetch - HTTP requests
+  fetch:
+    command: "npx"
+    args: ["-y", "@modelcontextprotocol/server-fetch"]
+
+# Gateway configuration
+gateway:
+  platforms:
+    telegram:
+      enabled: true

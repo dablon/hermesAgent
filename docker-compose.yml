@@ -6,12 +6,15 @@ services:
     container_name: hermes-telegram
     volumes:
       - ./.env:/app/.env:ro
+      - ./config.yaml:/root/.hermes/config.yaml:ro
+      - hermes-data:/root/.hermes
     environment:
       - MINIMAX_API_KEY=${MINIMAX_API_KEY}
       - HERMES_MODEL=${HERMES_MODEL:-MiniMax-M2.7}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
       - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
       - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
+      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
     env_file:
       - .env
     restart: unless-stopped
@@ -22,3 +25,6 @@ services:
 networks:
   hermes-network:
     driver: bridge
+
+volumes:
+  hermes-data:

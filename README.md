@@ -7,7 +7,7 @@
    MINIMAX_API_KEY=your_token_plan_key
    TELEGRAM_BOT_TOKEN=your_telegram_bot_token
    TELEGRAM_ENABLED=true
-   GATEWAY_ALLOW_ALL_USERS=true  # For testing; use TELEGRAM_ALLOWED_USERS for production
+   GATEWAY_ALLOW_ALL_USERS=true
    ```
 
 2. **Start the bot:**
@@ -21,13 +21,46 @@
    docker exec hermes-telegram cat ~/.hermes/gateway_state.json
    ```
 
-4. **Send a message to your Telegram bot** - it should respond!
+## MCP Servers (Tools)
+
+The stack includes popular MCP servers for extended capabilities:
+
+| MCP Server | Purpose | API Key Needed |
+|------------|---------|----------------|
+| `mcp-filesystem` | Local file operations | No |
+| `mcp-brave-search` | Web search (free tier) | Brave API (free) |
+| `mcp-fetch` | HTTP requests | No |
+| `mcp-github` | GitHub operations | GitHub token |
+
+### Brave Search (Web Search)
+
+1. Get free API key: https://api.search.brave.com/
+2. Add to `.env`:
+   ```env
+   BRAVE_SEARCH_API_KEY=your_brave_api_key
+   ```
+
+### GitHub MCP
+
+1. Create token: https://github.com/settings/tokens
+2. Add to `.env`:
+   ```env
+   GITHUB_TOKEN=ghp_xxxxx
+   ```
+
+### Start with MCPs:
+```bash
+docker-compose --profile mcp up -d
+```
 
 ## Commands
 
 ```bash
-# Start the bot
+# Start just the bot
 docker-compose up -d hermes-telegram
+
+# Start bot + MCP servers
+docker-compose --profile mcp up -d hermes-telegram
 
 # View logs
 docker logs -f hermes-telegram
@@ -60,8 +93,3 @@ To find your Telegram user ID: send a message to @userinfobot on Telegram.
   }
 }
 ```
-
-If telegram shows `"state": "error"`, check:
-1. Bot token is valid
-2. Telegram bot has not been blocked by user
-3. Network connectivity from container
