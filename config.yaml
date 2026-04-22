@@ -25,6 +25,16 @@ mcp_servers:
     command: "npx"
     args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp", "/root"]
 
+  # SSH MCP - Remote VM access (ssh-mcp)
+  ssh:
+    command: "npx"
+    args: ["-y", "ssh-mcp", "--host=${SSH_HOST}", "--user=${SSH_USER}", "--key=${SSH_KEY_PATH}"]
+    env:
+      SSH_HOST: "${SSH_HOST}"
+      SSH_USER: "${SSH_USER}"
+      SSH_KEY_PATH: "${SSH_KEY_PATH}"
+      SSH_PORT: "${SSH_PORT}"
+
   # Fetch - HTTP requests (DISABLED - package @modelcontextprotocol/server-fetch doesn't exist in npm registry)
   # fetch:
   #   command: "npx"

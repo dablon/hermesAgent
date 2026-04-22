@@ -7,7 +7,11 @@
       "Bash(winpty docker *)",
       "Bash(docker run *)",
       "Bash(docker-compose down *)",
-      "Bash(docker system *)"
+      "Bash(docker system *)",
+      "WebSearch",
+      "Bash(npm search *)",
+      "Bash(npm view *)",
+      "Read(//c/repos/nico/github/openclaw/**)"
     ]
   }
 }

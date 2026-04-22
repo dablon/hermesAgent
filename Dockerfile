@@ -42,6 +42,9 @@ ENV npm_config_prefix=/root/.npm-global
 ENV CARGO_HOME="/root/.cargo"
 ENV RUSTUP_HOME="/root/.rustup"
 ENV GOPATH="/root/go"
+
+# SSH key for remote VM access (MCP ssh-mcp)
+RUN mkdir -p /root/.ssh && chmod 700 /root/.ssh
 ENV ANTHROPIC_BASE_URL=${base_url}
 ENV ANTHROPIC_AUTH_TOKEN=${MINIMAX_API_KEY}
 ENV API_TIMEOUT_MS=${timeout_ms}
@@ -68,6 +71,10 @@ RUN mkdir -p /root/.hermes/skills /root/.claude/skills \
 ENTRYPOINT ["/bin/bash", "-c", "\
 if [ -f /app/.env ]; then \
     mkdir -p ~/.hermes && cp /app/.env ~/.hermes/.env; \
+fi && \
+# Fix SSH key permissions if present \
+if [ -f /root/.ssh/id_rsa ]; then \
+    chmod 600 /root/.ssh/id_rsa && echo '[Hermes] SSH key permissions fixed'; \
 fi && \
 echo \"DEBUG args: [$@]\" > /dev/stderr && \
 if [ \"x$1\" = \"xclaude\" ]; then \

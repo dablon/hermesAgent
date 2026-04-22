@@ -8,6 +8,8 @@ services:
       - ./.env:/app/.env:ro
       - ./config.yaml:/root/.hermes/config.yaml:ro
       - hermes-data:/root/.hermes
+      # SSH key for remote VM access (MCP ssh-mcp)
+      - ${SSH_KEY_PATH:-~/.ssh/id_rsa}:/root/.ssh/id_rsa
     environment:
       - GH_TOKEN=${GH_TOKEN}
       - MINIMAX_API_KEY=${MINIMAX_API_KEY}
@@ -16,6 +18,11 @@ services:
       - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
       - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
       - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
+      # SSH Credentials for remote VM MCP
+      - SSH_HOST=${SSH_HOST:-142.44.247.203}
+      - SSH_PORT=${SSH_PORT:-22}
+      - SSH_USER=${SSH_USER:-nalcaraz}
+      - SSH_KEY_PATH=/root/.ssh/id_rsa
     env_file:
       - .env
     restart: unless-stopped
