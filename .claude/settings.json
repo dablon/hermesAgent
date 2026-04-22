@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(docker-compose up *)",
+      "Bash(docker exec *)",
+      "Bash(docker-compose restart *)",
+      "Bash(winpty docker *)",
+      "Bash(docker run *)",
+      "Bash(docker-compose down *)",
+      "Bash(docker system *)"
+    ]
+  }
+}

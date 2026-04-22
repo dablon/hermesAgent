@@ -22,15 +22,26 @@ RUN apt-get update && apt-get install -y \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
     && apt-get update \
-    && apt-get install -y gh
+    && apt-get install -y gh \
+    # Rust (rustc, cargo)
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+    && apt-get install -y default-jdk default-jre maven \
+    # Go
+    && curl -fsSL https://go.dev/dl/go1.22.2.linux-amd64.tar.gz | tar -C /usr/local -xzf -
 
 # Clone repos with shallow clones
 RUN git clone --depth 1 https://github.com/NousResearch/hermes-agent.git /root/.hermes/hermes-agent \
     && curl -fsSL https://astral.sh/uv/install.sh | sh
 
+# Copy SOUL.md into hermes home
+COPY SOUL.md /root/.hermes/SOUL.md
+
 # Set environment in one statement
-ENV PATH="/usr/local/bin:/usr/bin:/bin:/root/.local/bin:/root/.hermes/hermes-agent:$PATH"
+ENV PATH="/root/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:/root/.local/bin:/root/.hermes/hermes-agent:/root/.cargo/bin:/usr/local/go/bin:$PATH"
 ENV npm_config_prefix=/root/.npm-global
+ENV CARGO_HOME="/root/.cargo"
+ENV RUSTUP_HOME="/root/.rustup"
+ENV GOPATH="/root/go"
 ENV ANTHROPIC_BASE_URL=${base_url}
 ENV ANTHROPIC_AUTH_TOKEN=${MINIMAX_API_KEY}
 ENV API_TIMEOUT_MS=${timeout_ms}
@@ -57,6 +68,10 @@ RUN mkdir -p /root/.hermes/skills /root/.claude/skills \
 ENTRYPOINT ["/bin/bash", "-c", "\
 if [ -f /app/.env ]; then \
     mkdir -p ~/.hermes && cp /app/.env ~/.hermes/.env; \
+fi && \
+echo \"DEBUG args: [$@]\" > /dev/stderr && \
+if [ \"x$1\" = \"xclaude\" ]; then \
+    exec /root/.npm-global/bin/claude \"${@:2}\"; \
 fi && \
 exec /root/.hermes/hermes-agent/venv/bin/hermes \"$@\""]
 
