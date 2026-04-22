@@ -1,12 +1,8 @@
-# =============================================================================
 # Hermes Agent Configuration
-# =============================================================================
-# This file defines MCP servers and gateway platform configuration.
-# Path: mounted at /app/config.yaml (and copied to /root/.hermes/config.yaml)
+# MCP Servers for extended capabilities
 
 mcp_servers:
   # MiniMax Token Plan MCP - web_search and understand_image
-  # Install: npm install -g minimax-coding-plan-mcp
   minimax:
     command: "uvx"
     args: ["minimax-coding-plan-mcp", "-y"]
@@ -25,21 +21,17 @@ mcp_servers:
       prompts: false
 
   # Filesystem - Local file operations
-  # Grant access to /app (where project files live) and /tmp for scratch work
   filesystem:
     command: "npx"
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "/app", "/tmp", "/root", "/workspace"]
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp", "/root"]
 
-  # Brave Search (optional - free tier available at https://api.search.brave.com/)
-  # brave-search:
+  # Fetch - HTTP requests (DISABLED - package @modelcontextprotocol/server-fetch doesn't exist in npm registry)
+  # fetch:
   #   command: "npx"
-  #   args: ["-y", "@modelcontextprotocol/server-brave-search"]
-  #   env:
-  #     BRAVE_SEARCH_API_KEY: "${BRAVE_SEARCH_API_KEY}"
+  #   args: ["-y", "@modelcontextprotocol/server-fetch"]
 
 # Gateway configuration
 gateway:
-  # Enable Telegram platform
   platforms:
     telegram:
       enabled: true

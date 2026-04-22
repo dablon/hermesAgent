@@ -1,74 +1,25 @@
-# =============================================================================
-# Hermes Agent - Docker Compose
-# =============================================================================
-# Usage:
-#   docker compose up -d hermes-telegram          # bot only
-#   docker compose --profile mcp up -d            # bot + MCP servers
-
 services:
   hermes-telegram:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: hermes-telegram
-    profiles:
-      - default
     volumes:
       - ./.env:/app/.env:ro
-      - ./config.yaml:/app/config.yaml:ro
+      - ./config.yaml:/root/.hermes/config.yaml:ro
       - hermes-data:/root/.hermes
-      - /app/betting-h2h:/app/betting-h2h:ro   # mount betting project if exists
     environment:
-      # Model config (override with ARG at build time or here at runtime)
-      - HERMES_MODEL=${HERMES_MODEL:-MiniMax-M2.7}
-      - ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-https://api.minimax.io/anthropic}
-      - API_TIMEOUT_MS=${API_TIMEOUT_MS:-300000}
-      # Platform - Telegram
-      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
-      - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
-      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
-      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
-    env_file:
-      - .env
-    restart: unless-stopped
-    command: ["gateway"]
-    networks:
-      - hermes-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-
-  # MCP-enabled bot (starts minimax + github + filesystem servers)
-  hermes-telegram-mcp:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    profiles:
-      - mcp
-    container_name: hermes-telegram-mcp
-    volumes:
-      - ./.env:/app/.env:ro
-      - ./config.yaml:/app/config.yaml:ro
-      - hermes-data:/root/.hermes
-      - /app/betting-h2h:/app/betting-h2h:ro
-    environment:
-      - HERMES_MODEL=${HERMES_MODEL:-MiniMax-M2.7}
-      - ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL:-https://api.minimax.io/anthropic}
-      - API_TIMEOUT_MS=${API_TIMEOUT_MS:-300000}
-      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
-      - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
-      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
-      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
-      # MCP server env vars (MCP servers read these)
       - GH_TOKEN=${GH_TOKEN}
       - MINIMAX_API_KEY=${MINIMAX_API_KEY}
+      - HERMES_MODEL=${HERMES_MODEL:-MiniMax-M2.7}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
+      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
+      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
     env_file:
       - .env
     restart: unless-stopped
-    command: ["gateway", "--mcp"]
+    command: ["hermes", "gateway"]
     networks:
       - hermes-network
 
@@ -78,4 +29,3 @@ networks:
 
 volumes:
   hermes-data:
-    driver: local
