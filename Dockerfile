@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y \
 
 # Clone repos with shallow clones
 RUN git clone --depth 1 https://github.com/NousResearch/hermes-agent.git /root/.hermes/hermes-agent \
-    && curl -fsSL https://astral.sh/uv/install.sh | sh
+    && curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash
 
 # Copy SOUL.md into hermes home
 COPY SOUL.md /root/.hermes/SOUL.md
@@ -56,7 +56,7 @@ ENV ANTHROPIC_DEFAULT_OPUS_MODEL=${model}
 ENV ANTHROPIC_DEFAULT_HAIKU_MODEL=${model}
 
 # Python deps + venv in one layer
-RUN /root/.local/bin/uv venv /root/.hermes/hermes-agent/venv && \
+RUN /root/.local/bin/uv venv --clear /root/.hermes/hermes-agent/venv && \
     . /root/.hermes/hermes-agent/venv/bin/activate && \
     /root/.local/bin/uv pip install -e /root/.hermes/hermes-agent python-telegram-bot mcp
 
