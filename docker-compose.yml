@@ -19,10 +19,10 @@ services:
       - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
       - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
       # SSH Credentials for remote VM MCP
-      - SSH_HOST=${SSH_HOST:-142.44.247.203}
-      - SSH_PORT=${SSH_PORT:-22}
-      - SSH_USER=${SSH_USER:-nalcaraz}
-      - SSH_KEY_PATH=/root/.ssh/id_rsa
+      #- SSH_HOST=${SSH_HOST:-142.44.757.203}
+      #- SSH_PORT=${SSH_PORT:-22}
+      #- SSH_USER=${SSH_USER:-user}
+      #- SSH_KEY_PATH=/root/.ssh/id_rsa
     env_file:
       - .env
     restart: unless-stopped
