@@ -1,0 +1,14 @@
+# Keep secrets and local noise out of the build context.
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.planning
+.claude
+scripts
+__pycache__
+*.pyc
+*.tar.gz
+*.rar
+*.log

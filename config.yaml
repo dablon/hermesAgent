@@ -1,8 +1,26 @@
-# Hermes Agent Configuration
-# MCP Servers for extended capabilities
+# =============================================================================
+# Hermes Agent configuration (TEMPLATE)
+#
+# This file is rendered by entrypoint.sh with envsubst before Hermes reads it,
+# into $HERMES_HOME/config.yaml (usually /root/.hermes/config.yaml).
+#
+# Why render it: on Hermes v0.17 the ${VAR} placeholders inside MCP server
+# args were NOT expanded. The ssh-mcp server was literally started with the
+# string "--host=${SSH_HOST}", so it could never connect to anything.
+# Rendering here is version-proof and does not depend on Hermes' own
+# expansion rules.
+# =============================================================================
 
+# Schema version of this file. Hermes uses it to know which one-time
+# migrations have already run. 57 = Hermes v1.0.0.
+_config_version: 57
+
+# -----------------------------------------------------------------------------
+# MCP servers — the tool layer
+# -----------------------------------------------------------------------------
 mcp_servers:
-  # MiniMax Token Plan MCP - web_search and understand_image
+  # MiniMax Token Plan MCP — web search + image understanding.
+  # This is the only provider credential that is currently valid.
   minimax:
     command: "uvx"
     args: ["minimax-coding-plan-mcp", "-y"]
@@ -10,37 +28,136 @@ mcp_servers:
       MINIMAX_API_KEY: "${MINIMAX_API_KEY}"
       MINIMAX_API_HOST: "https://api.minimax.io"
 
-  # GitHub MCP - repository access, issues, PRs, etc.
+  # GitHub MCP — repos, issues, PRs.
+  #
+  # The old config used @modelcontextprotocol/server-github, which npm now
+  # marks as ARCHIVED ("no security guarantees"). This is the official,
+  # maintained server; `github-mcp-server-mcp` is its stdio entry point.
+  # Needs a live GH_TOKEN — the previous one had expired.
   github:
     command: "npx"
-    args: ["-y", "@modelcontextprotocol/server-github"]
+    args: ["-y", "github-mcp-server@1.8.7", "github-mcp-server-mcp"]
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: "${GH_TOKEN}"
-    tools:
-      resources: false
-      prompts: false
+      GITHUB_TOOLSETS: "repos,issues,pull_requests,actions,code_security"
 
-  # Filesystem - Local file operations
+  # Filesystem MCP — local file operations, scoped.
   filesystem:
     command: "npx"
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp", "/root"]
+    args: ["-y", "@modelcontextprotocol/server-filesystem@2.4.2", "/tmp", "/root"]
 
-  # SSH MCP - Remote VM access (ssh-mcp)
+  # Fetch MCP — HTTP requests.
+  #
+  # The old config had this block commented out because
+  # "@modelcontextprotocol/server-fetch" does not exist on npm. It does exist
+  # on PyPI, maintained, as `mcp-server-fetch`.
+  fetch:
+    command: "uvx"
+    args: ["mcp-server-fetch"]
+
+  # Git MCP — read/search repository history.
+  # Also PyPI-only (mcp-server-git); there is no @modelcontextprotocol/server-git.
+  git:
+    command: "uvx"
+    args: ["mcp-server-git", "--repository", "/root/.hermes"]
+
+  # SSH MCP — audited, policy-gated remote shell.
+  # The rendered values below are what actually reach the process argv.
   ssh:
     command: "npx"
-    args: ["-y", "ssh-mcp", "--host=${SSH_HOST}", "--user=${SSH_USER}", "--key=${SSH_KEY_PATH}"]
+    args: ["-y", "ssh-mcp@2.31.1", "--host=${SSH_HOST}", "--user=${SSH_USER}", "--key=${SSH_KEY_PATH}", "--timeout=120000"]
     env:
       SSH_HOST: "${SSH_HOST}"
       SSH_USER: "${SSH_USER}"
       SSH_KEY_PATH: "${SSH_KEY_PATH}"
       SSH_PORT: "${SSH_PORT}"
 
-  # Fetch - HTTP requests (DISABLED - package @modelcontextprotocol/server-fetch doesn't exist in npm registry)
-  # fetch:
-  #   command: "npx"
-  #   args: ["-y", "@modelcontextprotocol/server-fetch"]
+# -----------------------------------------------------------------------------
+# Tools
+#
+# Every enabled toolset ships its full JSON schema to the model on every
+# request. The goal is to enable EVERY tool that can actually run — and the
+# way to do that is to provide the dependency, not to switch the tool off.
+#
+# Enabled and working in this image:
+#   web          - DuckDuckGo backend via the `ddgs` extra (no API key needed);
+#                  the minimax MCP also provides web_search
+#   browser      - Chromium is installed in the image
+#   computer_use - Chromium + xvfb give it a screen to drive
+#   vision       - the primary model (MiniMax M2.7) accepts images
+#   tts, memory, session_search, delegation, cronjob, skills, todo,
+#   code_execution, terminal, file, clarify
+#
+# Disabled here, each with the ONE setting that turns it on (see .env.example):
+#   image_gen     - needs an image provider key  (OPENAI_API_KEY / OPENROUTER_API_KEY)
+#   video         - needs a video provider key   (OPENAI_API_KEY / REPLICATE_API_TOKEN)
+#   video_gen     - needs a video provider key   (FAL_KEY / REPLICATE_API_TOKEN)
+#   x_search      - needs XAI_API_KEY
+#   homeassistant - needs HOMEAASSISTANT_URL + HOMEAASSISTANT_TOKEN
+#   spotify       - needs SPOTIFY_CLIENT_ID + SPOTIFY_CLIENT_SECRET
+#   yuanbao       - a CN platform; not part of this estate
+#   context_engine - retired upstream (experimental, superseded by `memory`)
+#
+# v1.0.0 lazy-loads `tts` and `manage_connections` through Tool Search and
+# trims ~2,600 tokens of tool schema per request on its own, so the prompt
+# budget no longer has to be paid for with missing capabilities.
+# -----------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# Agent defaults
+#
+# cwd: Hermes loads AGENTS.md and SOUL.md from the working directory. Point it
+# at HERMES_HOME so the estate context is actually in the prompt (the context
+# tier measured 0 B with the container's default CWD).
+# -----------------------------------------------------------------------------
+agents:
+  defaults:
+    cwd: "/root/.hermes"
 
-# Gateway configuration
+agent:
+  disabled_toolsets:
+    - image_gen
+    - video
+    - video_gen
+    - x_search
+    - homeassistant
+    - spotify
+    - yuanbao
+    - context_engine
+
+# -----------------------------------------------------------------------------
+# Skills
+# -----------------------------------------------------------------------------
+skills:
+  # The superpowers pack is installed into $HERMES_HOME/skills by the
+  # entrypoint (from /opt/hermes-skills) and the upstream bundled skills are
+  # synced from the image on every start.
+  install:
+    nodeManager: "pnpm"
+
+# -----------------------------------------------------------------------------
+# Browser
+#
+# Pin the Chromium explicitly. Hermes also honours the baked path file
+# (/etc/hermes/chromium-executable-path, written by the Dockerfile), but the
+# explicit pin wins and makes the dependency visible in one place.
+# -----------------------------------------------------------------------------
+browser:
+  executable_path: "/usr/bin/chromium"
+
+# -----------------------------------------------------------------------------
+# Updates
+#
+# The image ships a pinned Hermes release. Letting the agent pull a new one
+# at runtime would defeat the pin and could change the code under a running
+# gateway. Upgrade by bumping HERMES_TAG and rebuilding.
+# -----------------------------------------------------------------------------
+update:
+  auto: false
+  checkOnStart: false
+
+# -----------------------------------------------------------------------------
+# Gateway
+# -----------------------------------------------------------------------------
 gateway:
   platforms:
     telegram:
