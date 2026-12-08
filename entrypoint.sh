@@ -87,13 +87,12 @@ sync_managed() {
 # containing `$`, a backtick or `$(...)` expand or execute — and this file
 # holds the bot token and the provider keys.
 #
-# It is NOT copied into HERMES_HOME either: HERMES_HOME is the persistent state
-# volume, and a second plaintext copy of the bot token and API keys there would
-# outlive every redeploy and be included in any volume backup. The keys live in
-# the process environment (compose `environment:`) and in the read-only bind
-# mount at /app/.env. Hermes reads $HERMES_HOME/.env only to populate vars that
-# are not already in the environment, which is exactly what the export loop
-# below achieves without writing a secret to disk.
+# $HERMES_HOME/.env IS required, not optional. Measured on v1.0.0: the Telegram
+# adapter resolves its bot token from that file when it reconnects, so a gateway
+# that only carries the variables in its process environment connects at first
+# and then goes `fatal / missing_credentials` on the next reconnect attempt.
+# It is therefore written from the mounted /app/.env, sanitised by the guard in
+# step 1b so a stale "allow all" can never come back with it.
 # ---------------------------------------------------------------------------
 if [ -f /app/.env ]; then
   mkdir -p "${HERMES_HOME}"
@@ -122,6 +121,55 @@ if [ -f /app/.env ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# 1b. Telegram access control — fail closed.
+#
+# Finding F6: the live deployment ran with GATEWAY_ALLOW_ALL_USERS=true and an
+# EMPTY TELEGRAM_ALLOWED_USERS, i.e. anyone who found the bot token could drive
+# an agent holding an SSH key to OVH2. Compose interpolation cannot fix that on
+# its own, because ${VAR:-default} takes the .env value when one is set — and a
+# redeploy or a hand edit can put "true" straight back.
+#
+# So the gate is enforced here instead: an open gateway requires an explicit,
+# deliberate opt-in that no .env can supply by accident.
+# ---------------------------------------------------------------------------
+if [ "${GATEWAY_ALLOW_ALL_USERS:-}" = "true" ] && [ "${HERMES_ALLOW_OPEN_GATEWAY:-}" != "yes" ]; then
+  log "WARNING: .env sets GATEWAY_ALLOW_ALL_USERS=true. Refusing to run an open gateway."
+  log "         Forcing GATEWAY_ALLOW_ALL_USERS=false and honouring TELEGRAM_ALLOWED_USERS."
+  log "         To override deliberately, set HERMES_ALLOW_OPEN_GATEWAY=yes."
+  export GATEWAY_ALLOW_ALL_USERS=false
+fi
+if [ -z "${TELEGRAM_ALLOWED_USERS:-}" ] && [ "${GATEWAY_ALLOW_ALL_USERS:-false}" != "true" ]; then
+  log "WARNING: TELEGRAM_ALLOWED_USERS is empty and the gateway is closed."
+  log "         Nobody will be able to talk to the bot. Set the allowed Telegram user IDs."
+fi
+export TELEGRAM_ALLOWED_USERS
+
+# ---------------------------------------------------------------------------
+# 1c. Materialise $HERMES_HOME/.env from the mounted one, with the enforced
+#     access-control values applied (see 1b) so the file Hermes reads on a later
+#     reconnect can never be more permissive than the running gateway.
+#
+#     Keys the file does not carry yet are appended, and CRLF/BOM are stripped
+#     so a Windows-edited .env cannot produce "true\r".
+# ---------------------------------------------------------------------------
+if [ -f /app/.env ]; then
+  TMP_ENV="$(mktemp)"
+  sed -e 's/\r$//' -e 's/^\xef\xbb\xbf//' \
+      -e "s|^GATEWAY_ALLOW_ALL_USERS=.*|GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS}|" \
+      -e "s|^TELEGRAM_ALLOWED_USERS=.*|TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS}|" \
+      /app/.env > "${TMP_ENV}"
+  grep -q '^GATEWAY_ALLOW_ALL_USERS=' "${TMP_ENV}" || echo "GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS}" >> "${TMP_ENV}"
+  grep -q '^TELEGRAM_ALLOWED_USERS=' "${TMP_ENV}"  || echo "TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS}"  >> "${TMP_ENV}"
+  if [ ! -f "${HERMES_HOME}/.env" ] || ! cmp -s "${TMP_ENV}" "${HERMES_HOME}/.env"; then
+    install -m 600 "${TMP_ENV}" "${HERMES_HOME}/.env"
+    log "wrote ${HERMES_HOME}/.env (access-control keys enforced)"
+  else
+    log "${HERMES_HOME}/.env already in sync"
+  fi
+  rm -f "${TMP_ENV}"
+fi
+
+# ---------------------------------------------------------------------------
 # 2. Config
 #
 # Hermes v1.0.0 expands ${VAR} inside config values itself (hermes_cli/config.py
@@ -135,35 +183,128 @@ fi
 # it is decided by a probe below, not assumed.
 # ---------------------------------------------------------------------------
 mkdir -p "$(dirname "${CONFIG_TARGET}")"
+
+# ---------------------------------------------------------------------------
+# 2b. Merge the template into the live config.
+#
+# The naive approaches both lose: overwriting the file destroys what Hermes
+# wrote into it (plugins, _default_plugins_installed), which sends the gateway
+# back through its whole plugin bootstrap on every restart; skipping the file
+# when it differs means an upgrade can never change the MCP servers at all.
+# Measured on this deploy: a "keep it if it differs" rule silently left the
+# broken github/git entries live because Hermes had touched the file.
+#
+# So the rule is per-key, not per-file:
+#   - every key the template declares is authoritative  -> upgrades apply
+#   - keys the template does not declare are preserved  -> Hermes' state survives
+#   - _config_version never moves backwards             -> no re-migration
+# Comments survive because the template is loaded round-trip.
+# ---------------------------------------------------------------------------
+merge_config() {
+  "${HERMES_SRC}/venv/bin/python" - "$1" "$2" <<'PY'
+import sys
+from ruamel.yaml import YAML
+
+tpl_path, tgt_path = sys.argv[1], sys.argv[2]
+rt = YAML(typ="rt")
+safe = YAML(typ="safe")
+
+with open(tpl_path, encoding="utf-8") as fh:
+    tpl = rt.load(fh)
+if not isinstance(tpl, dict):
+    sys.exit("template is not a mapping")
+
+try:
+    with open(tgt_path, encoding="utf-8") as fh:
+        cur = safe.load(fh) or {}
+except FileNotFoundError:
+    cur = {}
+
+if isinstance(cur, dict):
+    for key, val in cur.items():
+        if key not in tpl:
+            tpl[key] = val           # preserve anything the template does not own
+
+    tv, cv = tpl.get("_config_version"), cur.get("_config_version")
+    if isinstance(tv, int) and isinstance(cv, int) and cv > tv:
+        tpl["_config_version"] = cv  # never downgrade a migration
+
+with open(tgt_path, "w", encoding="utf-8") as fh:
+    rt.dump(tpl, fh)
+PY
+}
+
 if [ -f "${CONFIG_TEMPLATE}" ]; then
-  if PROBE_VAR=1.2.3.4 "${HERMES_SRC}/venv/bin/python" - <<'PY' >/dev/null 2>&1
-import os, sys
+  if [ -f "${CONFIG_TARGET}" ]; then
+    if merge_config "${CONFIG_TEMPLATE}" "${CONFIG_TARGET}"; then
+      log "merged ${CONFIG_TEMPLATE} into ${CONFIG_TARGET} (template keys win, Hermes keys preserved)"
+    else
+      log "ERROR: could not merge ${CONFIG_TARGET}; leaving it untouched"
+    fi
+  else
+    install -m 600 "${CONFIG_TEMPLATE}" "${CONFIG_TARGET}"
+    log "installed ${CONFIG_TARGET} from the template"
+  fi
+  printf '%s\n' "$(sha256sum "${CONFIG_TEMPLATE}" | cut -d' ' -f1)" > "${CONFIG_TARGET}.image-sha"
+
+  # The template is only valid un-rendered if Hermes expands ${VAR} itself.
+  # Verified on v1.0.0. If a future release drops that, fall back to rendering
+  # here instead of handing ssh-mcp the literal string "${SSH_HOST}" (finding F4).
+  if ! PROBE_VAR=1.2.3.4 "${HERMES_SRC}/venv/bin/python" - <<'PY' >/dev/null 2>&1
+import sys
 sys.path.insert(0, "/opt/hermes/hermes-agent")
 from hermes_cli.config import _expand_env_vars
-ok = _expand_env_vars({"a": ["--host=${PROBE_VAR}"]}) == {"a": ["--host=1.2.3.4"]}
-sys.exit(0 if ok else 1)
+sys.exit(0 if _expand_env_vars({"a": ["${PROBE_VAR}"]}) == {"a": ["1.2.3.4"]} else 1)
 PY
   then
-    log "Hermes expands \${VAR} in config: installing the template un-rendered (keys stay out of the volume)"
-    sync_managed "${CONFIG_TEMPLATE}" "${CONFIG_TARGET}" "config.yaml" 600
-  else
-    log "Hermes does NOT expand \${VAR}: rendering the template with envsubst"
+    log "Hermes does not expand \${VAR} - rendering the merged config in place"
     TMP_CONFIG="$(mktemp)"
     if command -v envsubst >/dev/null 2>&1; then
-      envsubst < "${CONFIG_TEMPLATE}" > "${TMP_CONFIG}"
+      envsubst < "${CONFIG_TARGET}" > "${TMP_CONFIG}"
     else
-      python3 - <<'PY' > "${TMP_CONFIG}"
+      "${HERMES_SRC}/venv/bin/python" - "${CONFIG_TARGET}" > "${TMP_CONFIG}" <<'PY'
 import os, re, sys
-src = open("/etc/hermes/config.yaml.template").read()
+src = open(sys.argv[1], encoding="utf-8").read()
 sys.stdout.write(re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
-                       lambda m: os.environ.get(m.group(1), m.group(0)), src))
+                        lambda m: os.environ.get(m.group(1), m.group(0)), src))
 PY
     fi
-    sync_managed "${TMP_CONFIG}" "${CONFIG_TARGET}" "config.yaml (rendered)" 600
+    install -m 600 "${TMP_CONFIG}" "${CONFIG_TARGET}"
     rm -f "${TMP_CONFIG}"
   fi
 elif [ -f "${CONFIG_TARGET}" ]; then
   log "no template found, using existing ${CONFIG_TARGET}"
+fi
+
+# ---------------------------------------------------------------------------
+# 2b. Validate the config Hermes is about to read.
+#
+# A malformed config.yaml is not a hard failure in Hermes: it logs a warning and
+# runs on DEFAULT settings, which silently means no MCP servers, no skill pack
+# and no agent configuration. That is far worse than not starting, so it is
+# checked here and shouted about in the log.
+# ruamel is what Hermes parses with (the venv has no pyyaml).
+# ---------------------------------------------------------------------------
+if [ -f "${CONFIG_TARGET}" ]; then
+  if ! "${HERMES_SRC}/venv/bin/python" - "${CONFIG_TARGET}" <<'PY' >/tmp/hermes-cfgcheck.err 2>&1
+import sys
+from ruamel.yaml import YAML
+y = YAML(typ="safe")
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = y.load(fh)
+if not isinstance(data, dict):
+    print("config.yaml is not a mapping", file=sys.stderr)
+    sys.exit(1)
+PY
+  then
+    log "ERROR: ${CONFIG_TARGET} does not parse. Hermes will run on DEFAULT settings"
+    log "       (no MCP servers, no skills) until this is fixed:"
+    sed 's/^/           /' /tmp/hermes-cfgcheck.err | head -8
+    log "       Fix the file, or delete it to have the template reinstalled."
+  else
+    log "config.yaml parses"
+  fi
+  rm -f /tmp/hermes-cfgcheck.err
 fi
 
 # ---------------------------------------------------------------------------

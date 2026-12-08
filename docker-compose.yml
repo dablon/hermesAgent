@@ -21,13 +21,34 @@ services:
       # --- telegram ---
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
       - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
-      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
-      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
-      # SSH Credentials for remote VM MCP
-      #- SSH_HOST=${SSH_HOST:-142.44.757.203}
-      #- SSH_PORT=${SSH_PORT:-22}
-      #- SSH_USER=${SSH_USER:-user}
-      #- SSH_KEY_PATH=/root/.ssh/id_rsa
+      # Fail closed. The previous default was GATEWAY_ALLOW_ALL_USERS=true with
+      # an empty allowlist, which let anyone who found the bot token drive the
+      # agent on this host. Both defaults here are the secure ones; a .env that
+      # still says "true" is caught by the guard below, not honoured.
+      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-680379077}
+      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-false}
+      # --- SSH MCP target (OVH2). Unquoted "~" in a volume source is NOT
+      # expanded by Docker, which is how the key ended up as an empty directory.
+      - SSH_HOST=${SSH_HOST:-142.44.247.203}
+      - SSH_USER=${SSH_USER:-nalcaraz}
+      - SSH_PORT=${SSH_PORT:-22}
+      - SSH_KEY_PATH=/root/.ssh/id_rsa
+    volumes:
+      # Read-only: the entrypoint parses it into the environment. It is NOT
+      # copied into $HERMES_HOME, so the keys never enter the state volume.
+      - ./.env:/app/.env:ro
+      # The config is a TEMPLATE. Hermes v1.0.0 expands ${VAR} itself, so the
+      # entrypoint installs it un-rendered and the secrets stay out of the
+      # persistent volume (a volume backup would otherwise carry them).
+      - ./config.yaml:/etc/hermes/config.yaml.template:ro
+      # State only: skills, sessions, memory, state.db. The hermes-agent
+      # checkout lives in the image at /opt/hermes/hermes-agent, so this volume
+      # can never shadow the code with a stale copy.
+      - hermes-data:/root/.hermes
+      # Absolute path on purpose: Docker does not expand "~" in a volume source
+      # and silently creates a DIRECTORY when the host path is missing. ssh then
+      # fails with "Load key ...: Is a directory" and the ssh MCP is dead.
+      - ${SSH_KEY_SOURCE:-/home/nalcaraz/.ssh/id_rsa}:/root/.ssh/id_rsa:ro
     env_file:
       - .env
     restart: unless-stopped
@@ -37,13 +58,16 @@ services:
       test: ["CMD-SHELL", "pgrep -f 'hermes gateway' >/dev/null || exit 1"]
       interval: 30s
       timeout: 10s
-      start_period: 60s
-      retries: 3
+      start_period: 120s
+      retries: 5
     logging:
       driver: json-file
       options:
         max-size: "20m"
         max-file: "3"
+    # The live container completed the whole v1.0.0 bootstrap inside this cap,
+    # so 2g is measured, not guessed. Telegram needs no inbound route, so the
+    # service stays off dokploy-network (the working production topology).
     deploy:
       resources:
         limits:

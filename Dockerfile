@@ -27,7 +27,11 @@ ARG HERMES_TAG=v1.0.0
 ARG NODE_VERSION=v24.23.0
 ARG NODE_SHA256=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369
 ARG CLAUDE_CODE_VERSION=2.1.337
-ARG GITHUB_MCP_VERSION=1.8.7
+# The official github/github-mcp-server Go binary. Asset name carries no version
+# (github-mcp-server_Linux_x86_64.tar.gz), so the tag plus this checksum is what
+# pins the bytes.
+ARG GITHUB_MCP_VERSION=v2.3.0
+ARG GITHUB_MCP_SHA256=c420926e6a59bf29b18eb80c36f0f48fafb733c3c008bb1d487c294f4d3c6fd7
 ARG MCP_FILESYSTEM_VERSION=2.4.2
 ARG SSH_MCP_VERSION=2.31.1
 ARG SUPERPOWERS_REPO=https://github.com/obra/superpowers.git
@@ -103,17 +107,35 @@ RUN curl --retry 8 --retry-delay 3 --retry-all-errors --retry-connrefused -fsSL 
 # npm tooling — all maintained, all pinned
 #
 #   @modelcontextprotocol/server-github is ARCHIVED ("no security
-#   guarantees") — the official, maintained GitHub MCP server is
-#   github-mcp-server, whose `github-mcp-server-mcp` binary is the stdio entry
-#   point. The Python MCP servers (mcp-server-git, mcp-server-fetch) come from
-#   PyPI via uvx and are used from config.yaml, not baked into the image.
+#   guarantees") and the npm package literally named `github-mcp-server` is
+#   NOT GitHub's server — it is a third-party "Git Operations CLI" whose stdio
+#   handshake answers `Unknown tool: github-mcp-server-mcp`. The real GitHub MCP
+#   server is a Go binary; it is installed in its own layer below.
 # -----------------------------------------------------------------------------
 RUN npm install -g \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
-        "github-mcp-server@${GITHUB_MCP_VERSION}" \
         "@modelcontextprotocol/server-filesystem@${MCP_FILESYSTEM_VERSION}" \
         "ssh-mcp@${SSH_MCP_VERSION}" \
     && npm cache clean --force
+
+# -----------------------------------------------------------------------------
+# GitHub MCP server — the OFFICIAL github/github-mcp-server Go binary.
+#
+# Verified against the deployed container: the npm package of the same name is a
+# different project entirely and its MCP handshake fails with
+# "Unknown tool: github-mcp-server-mcp".
+#
+# Pinned by tag AND checksum, and it deliberately lands in /usr/local/bin so it
+# wins over any npm-installed binary of the same name on PATH.
+# -----------------------------------------------------------------------------
+RUN curl --retry 5 --retry-delay 3 --retry-all-errors -fsSL \
+        "https://github.com/github/github-mcp-server/releases/download/${GITHUB_MCP_VERSION}/github-mcp-server_Linux_x86_64.tar.gz" \
+        -o /tmp/ghmcp.tar.gz \
+    && echo "${GITHUB_MCP_SHA256}  /tmp/ghmcp.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/ghmcp.tar.gz -C /tmp \
+    && install -m 755 /tmp/github-mcp-server /usr/local/bin/github-mcp-server \
+    && rm -rf /tmp/ghmcp.tar.gz /tmp/github-mcp-server /tmp/LICENSE /tmp/README.md \
+    && github-mcp-server --help 2>&1 | head -3
 
 # gh CLI — maintained, and what hermes v1.0.0's native `tools.github`
 # integration drives for repository work.

@@ -30,16 +30,20 @@ mcp_servers:
 
   # GitHub MCP — repos, issues, PRs.
   #
-  # The old config used @modelcontextprotocol/server-github, which npm now
-  # marks as ARCHIVED ("no security guarantees"). This is the official,
-  # maintained server; `github-mcp-server-mcp` is its stdio entry point.
-  # Needs a live GH_TOKEN — the previous one had expired.
+  # Two things were wrong here and both are measured, not assumed:
+  #   1. The npm package `github-mcp-server` is NOT GitHub's server. It is a
+  #      third-party "Git Operations CLI" and its MCP handshake answers
+  #      "Unknown tool: github-mcp-server-mcp". The real one is the
+  #      github/github-mcp-server Go binary installed by the Dockerfile.
+  #   2. Toolsets are selected with the `--toolsets` FLAG; GITHUB_TOOLSETS as an
+  #      environment variable is simply not read, so it did nothing.
+  #
+  # Needs a live GH_TOKEN — the current one answers 401 (finding F10).
   github:
-    command: "npx"
-    args: ["-y", "github-mcp-server@1.8.7", "github-mcp-server-mcp"]
+    command: "github-mcp-server"
+    args: ["stdio", "--toolsets", "repos,issues,pull_requests,actions,code_security"]
     env:
       GITHUB_PERSONAL_ACCESS_TOKEN: "${GH_TOKEN}"
-      GITHUB_TOOLSETS: "repos,issues,pull_requests,actions,code_security"
 
   # Filesystem MCP — local file operations, scoped.
   filesystem:
@@ -57,9 +61,14 @@ mcp_servers:
 
   # Git MCP — read/search repository history.
   # Also PyPI-only (mcp-server-git); there is no @modelcontextprotocol/server-git.
+  #
+  # `--repository` is deliberately NOT set. With `--repository /root/.hermes` the
+  # server logged "/root/.hermes is not a valid Git repository" and closed the
+  # connection, so the whole server showed as failed. Without it the repository is
+  # a per-call argument, which is what an agent driving several repos needs.
   git:
     command: "uvx"
-    args: ["mcp-server-git", "--repository", "/root/.hermes"]
+    args: ["mcp-server-git"]
 
   # SSH MCP — audited, policy-gated remote shell.
   # The rendered values below are what actually reach the process argv.

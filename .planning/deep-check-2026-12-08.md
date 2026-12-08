@@ -34,6 +34,12 @@ commit.
 | F17 | NodeSource has no Debian 13 repo → the build silently got Node 20 without npm | High | fixed (official tarball, sha256-pinned) |
 | F18 | `chrome`/`computer_use` need a browser the image never installed | High | fixed (Debian chromium + baked path file) |
 | F19 | `vision` toolset still reports "system dependency not met" | Low | pre-existing, see §9 |
+| F20 | Merge commit `3e3be27` silently dropped the service `volumes:` block → no state volume, no config template, no SSH key on the live container | **Critical** | fixed on the host, **repo still needs it** |
+| F21 | The same merge reinstated `GATEWAY_ALLOW_ALL_USERS:-true` with an empty allowlist | **Critical** | fixed, plus an entrypoint guard |
+| F22 | npm `github-mcp-server` is not GitHub's server; its MCP handshake answers "Unknown tool: github-mcp-server-mcp" | High | fixed (official Go binary) |
+| F23 | `mcp-server-git --repository /root/.hermes` exits: that path is not a git repo | Medium | fixed (per-call repo arg) |
+| F24 | Toolsets are selected by the `--toolsets` flag; `GITHUB_TOOLSETS` in `env:` is never read | Medium | fixed |
+| F25 | Deleting `$HERMES_HOME/.env` puts Telegram into `fatal / missing_credentials` on reconnect | High | fixed (entrypoint materialises it) |
 
 ---
 
@@ -419,3 +425,98 @@ Decide which line wins before the next deploy:
   host. Remote work goes over SSH, which needs no socket.
 - **No commits and no pushes**, per instruction. Everything is in the working
   tree.
+
+---
+
+## 10. The 2026-12-08 deploy, and the trap that is still armed
+
+The upgrade went to OVH1 and verifies **21/21** with `scripts/verify-ovh1.sh`.
+But it did not go the planned way, and the reason matters more than the result.
+
+### 10.1 Dokploy deployed a broken merge mid-session
+
+While the image was still being tested locally, the repo was committed and
+pushed (`3e3be27` "Refactor Hermes Agent deployment and configuration", merged as
+`4a30fd5`), and Dokploy deployed it. The deploy was **green and hollow**:
+
+```
+docker inspect hermes-telegram --format '{{json .Mounts}}'   ->  []
+hermes mcp list                                              ->  No MCP servers configured.
+printenv GATEWAY_ALLOW_ALL_USERS                             ->  true
+TELEGRAM_ALLOWED_USERS                                       ->  (empty)
+```
+
+The merge result of `docker-compose.yml` had kept the top-level `volumes:`
+declaration but **lost the service-level `volumes:` list** — so the state volume,
+the config template and the SSH key were all unmounted. The container passed its
+healthcheck because the healthcheck only greps for a process name.
+
+Two lessons, both now encoded in `scripts/verify-ovh1.sh`:
+
+1. `Up (healthy)` proves nothing about configuration. Verify the mounts, the MCP
+   server count, and the access-control env explicitly.
+2. A merge can delete a block without any conflict marker. Diff the *deployed*
+   file, not the intended one.
+
+**This is still armed.** The repo's `docker-compose.yml` carries the fix only in
+the working tree. Until it is committed, the next Dokploy deploy re-clones
+`4a30fd5`, unmounts the volume again, and re-opens the gateway.
+
+### 10.2 Disk, not bandwidth, was the real constraint
+
+OVH1 went to **96% (3.4 GB free)** during this work, which threatens all 13
+containers on the host. Reclaimed deliberately, by name:
+
+| Removed | Size | Why it was safe |
+|---|---|---|
+| `83e4a2238f04` | 3.98 GB | dangling, 2 months old, zero containers referenced it |
+| `56e367234fe5` | 4.35 GB | the pre-upgrade image, unreferenced after the recreate |
+| build cache | 4.22 GB + 7.59 GB | cache only; Dokploy regenerates it |
+| `/root/.npm/_cacache`, `/root/.cache/uv` inside the container | ~530 MB | package caches |
+
+Not touched: `dokploy/dokploy:<none>`, `postgres:<none>`, `redis:<none>` — all
+dangling by tag but **actively used by running containers**, so `docker image
+prune` alone would not have removed them and `prune -a` would have been a
+outage. No volume was deleted.
+
+The plan to stream a 5.15 GB image from the workstation was abandoned: the host
+had already built an image **identical to mine except `entrypoint.sh`**, so the
+fix shipped as a ~30 MB delta layer instead. End state: 90%, 7.9 GB free.
+
+Also worth knowing: `HERMES_RUNTIME_DIR=/opt/hermes` means pm's tool store
+(node 26, its own Chromium, ffmpeg, ripgrep) lands in the **container layer**, not
+the state volume. A `docker restart` keeps it; a `--force-recreate` throws it away
+and re-downloads ~1.5 GB, which is why a recreate takes ~4 minutes to reach
+`telegram connected` rather than seconds.
+
+### 10.3 My own two bugs, found by testing rather than by reading
+
+- **The marker-based file sync was wrong for `config.yaml`.** "Keep the file if it
+  differs from the image" cannot tell a hand edit from *Hermes' own* writes. Hermes
+  adds `plugins` and `_default_plugins_installed`, so every boot after the first
+  treated its config as user-edited and refused to upgrade it — silently leaving
+  the broken `github`/`git` MCP entries live. Replaced with a **per-key merge**:
+  template keys win, keys the template does not declare are preserved, and
+  `_config_version` never moves backwards.
+- **Removing `$HERMES_HOME/.env` broke the bot.** I had argued that keeping
+  secrets out of the persistent volume was strictly better. It is not: the Telegram
+  adapter resolves its token from that file when it *reconnects*, so the gateway
+  came up fine and then went `fatal / missing_credentials`. The entrypoint now
+  materialises the file from the mounted `.env` with the access-control keys
+  already enforced, so it can never be more permissive than the running gateway.
+
+### 10.4 Verified end state
+
+```
+Hermes v1.0.0 @ 2e0157dd93, Python 3.14.10, Node 24.23.0, Chromium 156
+55 skills enabled (40 builtin + 15 superpowers)
+6 MCP servers enabled; ssh-mcp argv carries 142.44.247.203 (not ${SSH_HOST})
+OVH2 reachable over ssh from inside the container
+context (AGENTS.md) = 6,396 B   tool schemas = 31,907 B / 18 tools
+GATEWAY_ALLOW_ALL_USERS=false   TELEGRAM_ALLOWED_USERS=680379077
+telegram: connected
+```
+
+Still open, and it needs a human: **`GH_TOKEN` is expired** (401). The `github`
+MCP server now starts correctly but authenticates with a dead token, so every
+GitHub call will fail until it is rotated.
