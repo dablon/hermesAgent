@@ -21,32 +21,13 @@ services:
       # --- telegram ---
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
       - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
-      # Fail loudly if the allowlist is missing. The previous default was
-      # GATEWAY_ALLOW_ALL_USERS=true, i.e. anyone who found the bot token
-      # could drive the agent on this host.
-      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-680379077}
-      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-false}
-      # --- SSH MCP target (rendered into config.yaml by the entrypoint) ---
-      - SSH_HOST=${SSH_HOST:-142.44.247.203}
-      - SSH_USER=${SSH_USER:-nalcaraz}
-      - SSH_PORT=${SSH_PORT:-22}
-      - SSH_KEY_PATH=/root/.ssh/id_rsa
-    volumes:
-      - ./.env:/app/.env:ro
-      # The config is a TEMPLATE: entrypoint.sh renders it with envsubst into
-      # $HERMES_HOME/config.yaml. Hermes did not expand ${VAR} inside MCP
-      # server args on v0.17, so ssh-mcp was started with the literal string
-      # "${SSH_HOST}" and could never connect to anything.
-      - ./config.yaml:/etc/hermes/config.yaml.template:ro
-      # State only: skills, sessions, memory, state.db.
-      # The hermes-agent checkout lives in the image at /opt/hermes/hermes-agent
-      # so this volume can never shadow it with a stale copy.
-      - hermes-data:/root/.hermes
-      # Absolute path on purpose. Docker does not expand "~" in a volume
-      # source: the old "${SSH_KEY_PATH:-~/.ssh/id_rsa}" bound a DIRECTORY
-      # that Docker silently created, and the ssh-mcp server was handed an
-      # unusable key path.
-      - ${SSH_KEY_SOURCE:-/home/nalcaraz/.ssh/id_rsa}:/root/.ssh/id_rsa:ro
+      - TELEGRAM_ALLOWED_USERS=${TELEGRAM_ALLOWED_USERS:-}
+      - GATEWAY_ALLOW_ALL_USERS=${GATEWAY_ALLOW_ALL_USERS:-true}
+      # SSH Credentials for remote VM MCP
+      #- SSH_HOST=${SSH_HOST:-142.44.757.203}
+      #- SSH_PORT=${SSH_PORT:-22}
+      #- SSH_USER=${SSH_USER:-user}
+      #- SSH_KEY_PATH=/root/.ssh/id_rsa
     env_file:
       - .env
     restart: unless-stopped
